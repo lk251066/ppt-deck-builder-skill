@@ -1,0 +1,18 @@
+name: 功能建议 / Feature request
+description: 描述你正在完成的任务和遇到的限制。
+body:
+  - type: markdown
+    attributes:
+      value: 请勿上传密钥、真实客户资料、私人笔记或完整配置。Remove secrets and private data before posting.
+  - type: textarea
+    attributes:
+      label: 使用场景 / Use case
+      description: 描述你正在完成的任务和遇到的限制。
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 期望行为 / Expected behavior
+      description: 请举例说明怎样判断问题已解决。
+    validations:
+      required: true

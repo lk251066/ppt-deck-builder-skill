@@ -29,13 +29,18 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--indir", required=True, help="Directory containing slide-XX.png files")
     ap.add_argument("--out", required=True, help="Output pptx path")
+    ap.add_argument("--plan", type=Path, help="Require an exact match with planned slide numbers")
     args = ap.parse_args()
 
     indir = Path(args.indir).resolve()
     out = Path(args.out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    images = iter_slide_images(indir)
+    if args.plan:
+        from validate_generated_deck import validate
+        images = validate(args.plan, indir)
+    else:
+        images = iter_slide_images(indir)
     if not images:
         raise SystemExit(f"No slide-XX.png files found in {indir}")
 

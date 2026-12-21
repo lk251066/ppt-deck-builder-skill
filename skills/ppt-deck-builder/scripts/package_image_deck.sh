@@ -18,19 +18,8 @@ PLAN="${3:-}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PACKAGER="$SCRIPT_DIR/build_pptx_from_images.py"
-VALIDATOR="$SCRIPT_DIR/validate_generated_deck.py"
-
-if [[ ! -f "$PACKAGER" ]]; then
-  echo "Packager script not found: $PACKAGER"
-  exit 1
-fi
-
+ARGS=(--indir "$INDIR" --out "$OUTFILE")
 if [[ -n "$PLAN" ]]; then
-  if [[ ! -f "$VALIDATOR" ]]; then
-    echo "Validator script not found: $VALIDATOR"
-    exit 1
-  fi
-  python3 "$VALIDATOR" --plan "$PLAN" --indir "$INDIR"
+  ARGS+=(--plan "$PLAN")
 fi
-
-python3 "$PACKAGER" --indir "$INDIR" --out "$OUTFILE"
+python3 "$PACKAGER" "${ARGS[@]}"

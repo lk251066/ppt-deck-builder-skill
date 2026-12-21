@@ -1,5 +1,12 @@
 # PPT Deck Builder Skill
 
+[![CI](https://github.com/lk251066/ppt-deck-builder-skill/actions/workflows/ci.yml/badge.svg)](https://github.com/lk251066/ppt-deck-builder-skill/actions/workflows/ci.yml)
+[示例 / Examples](examples/grsai_ai_science_deck_micro_modules) · [Issues](https://github.com/lk251066/ppt-deck-builder-skill/issues/new/choose) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+将资料整理成中文幻灯片计划，按页生成、检查、返修，最后导出整页图片式 PPTX。两个 Skill 可以单独安装。下面的离线示例只生成计划文件。
+
+Build image-based PowerPoint decks from Chinese briefs. Review individual pages, retry selected slides and package approved images. Text on image slides is not editable in PowerPoint.
+
 ## 工业 AI 方案 · Industrial AI proposals
 
 [工业 AI 方案 Skill](skills/industrial-ai-ppt-workflow/SKILL.md) 可以把车间记录整理成逐页中文提示词。每页写清谁来复核模型结果、出现误判后怎么处理、试点怎么验收。附带[质检和维修交接示例](skills/industrial-ai-ppt-workflow/examples/scenes.json)，均为虚构场景。
@@ -18,7 +25,22 @@ python skills/industrial-ai-ppt-workflow/scripts/plan.py skills/industrial-ai-pp
 npx skills add lk251066/ppt-deck-builder-skill --skill industrial-ai-ppt-workflow
 ~~~
 
-The [MIT license](skills/industrial-ai-ppt-workflow/LICENSE) applies only to the industrial-ai-ppt-workflow directory. 原有代码及图片授权不变。
+## 打包前检查 / Packaging
+
+有计划文件时，打包会核对图片与计划的页码。缺页、多余的旧图、重复页码或同一页的两种文件名（如 slide-2.png 和 slide-02.png）都会阻止打包。请核对报错后将需要的图片放进独立目录。没有计划文件时保留按数字顺序打包的行为。
+
+~~~sh
+python -m pip install -r skills/ppt-deck-builder/scripts/requirements.txt
+python skills/ppt-deck-builder/scripts/build_pptx_from_images.py --indir images --plan plan.json --out reviewed.pptx
+~~~
+
+With `--plan`, the set of slide numbers must match exactly. Slides are ordered numerically. Check the actual content before sharing. The packager cannot detect a stale image with the right number. Choose a new output filename to preserve earlier versions.
+
+## License
+
+The [MIT license](LICENSE) covers original code and Skill documentation owned by the project author. Example images and third-party content are excluded. Third-party components retain their respective terms.
+
+MIT 授权仅覆盖项目作者拥有权利的代码和 Skill 文档，不包括示例图片和第三方内容。
 
 ## 中文说明
 

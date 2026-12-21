@@ -1,0 +1,23 @@
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install -r skills/ppt-deck-builder/scripts/requirements.txt
+      - run: python skills/industrial-ai-ppt-workflow/scripts/test_plan.py
+      - run: python -m unittest discover -s tests
+      - name: Package the offline example
+        run: |
+          set -eu
+          scripts=skills/ppt-deck-builder/scripts
+          python skills/industrial-ai-ppt-workflow/scripts/plan.py skills/industrial-ai-ppt-workflow/examples/scenes.json plan.json
+          python "$scripts/generate_from_plan.py" --plan plan.json --outdir mock --provider command --provider-command "python $scripts/provider_mock_png.py"
+          bash "$scripts/package_image_deck.sh" mock example.pptx plan.json
+          unzip -tq example.pptx

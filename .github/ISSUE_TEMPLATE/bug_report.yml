@@ -1,0 +1,24 @@
+name: 报告问题 / Bug report
+description: 操作系统、Python 版本、Skill 名称、图像后端或离线模式
+body:
+  - type: markdown
+    attributes:
+      value: 请勿上传密钥、真实客户资料、私人笔记或完整配置。Remove secrets and private data before posting.
+  - type: textarea
+    attributes:
+      label: 环境 / Environment
+      description: 操作系统、Python 版本、Skill 名称、图像后端或离线模式
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 复现步骤 / Steps
+      description: 请用虚构数据提供最小示例和执行的命令。
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: 预期与实际结果 / Expected and actual results
+      description: 请附脱敏后的错误提示。
+    validations:
+      required: true
