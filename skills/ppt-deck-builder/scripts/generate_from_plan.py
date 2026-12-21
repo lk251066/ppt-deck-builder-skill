@@ -24,11 +24,15 @@ from pathlib import Path
 import shlex
 import subprocess
 import tempfile
-from threading import Lock
 import time
 from typing import Any
 
 import requests
+from PIL import Image
+
+from slide_sources import (SOURCES, SUMMARY, atomic_output, digest, image_digest, load_plan,
+                           load_sources, mismatch, plan_digest, save_json)
+from validate_generated_deck import slide_images
 
 
 SKILL_ROOT = Path(__file__).resolve().parent.parent
@@ -291,7 +295,7 @@ def pick_grsai_size(aspect_ratio: str, provider_options: dict[str, Any]) -> str:
     return "auto"
 
 
-def write_image_from_result(result: dict[str, Any], out: Path) -> dict[str, Any] | None:
+def download_image(result: dict[str, Any], out: Path) -> dict[str, Any] | None:
     image_path = result.get("image_path")
     if image_path:
         src = Path(str(image_path)).expanduser()
@@ -327,6 +331,22 @@ def write_image_from_result(result: dict[str, Any], out: Path) -> dict[str, Any]
             return None
 
     return None
+
+
+def write_image_from_result(result: dict[str, Any], out: Path) -> dict[str, Any]:
+    # A provider can report success but return an error document or an incomplete image.
+    with atomic_output(out) as temp:
+        meta = download_image(result, temp)
+        if not meta:
+            raise ValueError("no usable image")
+        with Image.open(temp) as image:
+            if image.format not in {"PNG", "JPEG", "BMP", "GIF", "TIFF"}:
+                raise ValueError("unsupported slide image format")
+            image.verify()
+        with Image.open(temp) as image:
+            image.load()
+        meta["image_sha256"] = image_digest(temp)
+    return meta
 
 
 def default_runninghub_model(provider: str) -> str:
@@ -609,8 +629,8 @@ def run_command_attempt(
     cwd = provider_options.get("cwd")
     run_cwd = str(cwd) if cwd else None
 
-    cmd = shlex.split(command) + ["--request-file", str(request_path)]
     try:
+        cmd = shlex.split(command) + ["--request-file", str(request_path)]
         proc = subprocess.run(
             cmd,
             capture_output=True,
@@ -621,7 +641,6 @@ def run_command_attempt(
             check=False,
         )
     except subprocess.TimeoutExpired:
-        request_path.unlink(missing_ok=True)
         return {
             "status": "FAILED",
             "provider": "command",
@@ -630,7 +649,8 @@ def run_command_attempt(
             "retryable": True,
         }
 
-    request_path.unlink(missing_ok=True)
+    finally:
+        request_path.unlink(missing_ok=True)
 
     if proc.returncode != 0:
         return {
@@ -663,6 +683,9 @@ def run_command_attempt(
             "stderr": proc.stderr,
         }
 
+    if not isinstance(provider_response, dict):
+        return {"status": "FAILED", "provider": "command", "reason": "expected a JSON object"}
+
     result: dict[str, Any] = {
         "status": str(provider_response.get("status") or "FAILED").upper(),
         "provider": str(provider_response.get("provider") or "command"),
@@ -670,7 +693,7 @@ def run_command_attempt(
         "command": command,
         "provider_response": provider_response,
     }
-    for key in ("image_url", "image_path", "image_base64", "image_data_uri", "taskId", "reason"):
+    for key in ("image_url", "image_path", "image_base64", "image_data_uri", "taskId", "reason", "retryable"):
         if provider_response.get(key) is not None:
             result[key] = provider_response.get(key)
     return result
@@ -722,41 +745,42 @@ def run_provider_attempt(
     }
 
 
+def render_settings(plan: dict, slide: dict, args: argparse.Namespace, overrides: dict) -> dict:
+    provider = select_provider(plan, slide, args.provider)
+    options = build_provider_options(
+        plan=plan, slide=slide, cli_model=args.model,
+        cli_provider_command=args.provider_command, cli_provider_options=overrides,
+    )
+    # Include provider-specific environment defaults, never credentials.
+    if provider == "command":
+        options["command"] = options.get("command") or os.getenv("PPT_IMAGE_PROVIDER_COMMAND") or ""
+    elif provider in {"runninghub_g2", "runninghub_g31", "grsai"}:
+        prefix = "GRSAI" if provider == "grsai" else "RUNNINGHUB"
+        for key in ("model", "base_url"):
+            default = os.getenv(f"{prefix}_{key.upper()}")
+            if default and not options.get(key):
+                options[key] = default
+    return {
+        "provider": provider,
+        "resolution": select_resolution(plan, slide, args.resolution),
+        "aspect_ratio": select_aspect_ratio(plan, slide, args.aspect_ratio),
+        "provider_options": options,
+    }
+
+
 def generate_one_slide(
     *,
     slide: dict[str, Any],
-    plan: dict[str, Any],
-    outdir: Path,
-    cli_provider: str | None,
-    cli_resolution: str | None,
-    cli_aspect_ratio: str | None,
-    cli_model: str | None,
-    cli_provider_command: str | None,
-    cli_provider_options: dict[str, Any],
+    out: Path,
+    provider: str,
+    resolution: str,
+    aspect_ratio: str,
+    provider_options: dict[str, Any],
     max_poll_seconds: int,
     max_retries: int,
-    overwrite: bool,
 ) -> dict[str, Any]:
-    slide_number = int(slide.get("slide_number") or 0)
+    slide_number = slide["slide_number"]
     prompt = pick_prompt(slide)
-    if not prompt:
-        return {"slide": slide_number, "status": "FAILED", "reason": "empty_prompt"}
-
-    out = outdir / f"slide-{slide_number:02d}.png"
-    if out.exists() and not overwrite:
-        return {"slide": slide_number, "status": "SKIPPED", "path": str(out)}
-
-    provider = select_provider(plan, slide, cli_provider)
-    resolution = select_resolution(plan, slide, cli_resolution)
-    aspect_ratio = select_aspect_ratio(plan, slide, cli_aspect_ratio)
-    provider_options = build_provider_options(
-        plan=plan,
-        slide=slide,
-        cli_model=cli_model,
-        cli_provider_command=cli_provider_command,
-        cli_provider_options=cli_provider_options,
-    )
-
     attempts: list[dict[str, Any]] = []
     for attempt in range(1, max_retries + 2):
         use_prompt = prompt if attempt == 1 else build_fallback_prompt(prompt)
@@ -778,13 +802,15 @@ def generate_one_slide(
                 continue
             if provider == "grsai" and (result.get("retryable") or is_retryable_grsai_failure(result.get("final_response"))):
                 continue
-            if provider == "command" and result.get("retryable"):
+            if provider == "command" and result.get("retryable") is True:
                 continue
             break
 
-        image_meta = write_image_from_result(result, out)
-        if not image_meta:
-            continue
+        try:
+            image_meta = write_image_from_result(result, out)
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+            attempts[-1].update(status="FAILED", reason=f"invalid image: {type(exc).__name__}")
+            break
 
         return {
             "slide": slide_number,
@@ -801,6 +827,7 @@ def generate_one_slide(
         "status": "FAILED",
         "provider": provider,
         "model": provider_options.get("model"),
+        "reason": attempts[-1].get("reason") or "provider failed",
         "attempts": attempts,
     }
 
@@ -827,9 +854,12 @@ def main() -> None:
     outdir = Path(args.outdir).resolve()
     outdir.mkdir(parents=True, exist_ok=True)
 
-    plan = json.loads(plan_path.read_text(encoding="utf-8"))
-    slides = plan.get("slides") or []
-    slides = [s for s in slides if args.start_slide <= int(s.get("slide_number") or 0) <= args.end_slide]
+    plan = load_plan(plan_path)
+    slides = [s for s in plan["slides"] if args.start_slide <= s["slide_number"] <= args.end_slide]
+    if not slides:
+        ap.error("No slides in the requested range")
+    if args.max_retries < 0:
+        ap.error("--max-retries must be >= 0")
 
     cli_provider = normalize_provider(args.provider) if args.provider else None
     cli_provider_options = parse_provider_options(args.provider_option)
@@ -849,50 +879,67 @@ def main() -> None:
         "skipped": [],
     }
 
-    summary_lock = Lock()
+    images = slide_images(outdir)
+    pages = load_sources(outdir) or {}
+    jobs = []
+    errors = []
+    # Check every selected page before making any potentially billable requests.
+    for slide in slides:
+        number = slide["slide_number"]
+        out = images.get(number, outdir / f"slide-{number:02d}.png")
+        if not pick_prompt(slide):
+            errors.append(f"Slide {number}: empty prompt")
+            continue
+        settings = render_settings(plan, slide, args, cli_provider_options)
+        plan_hash = plan_digest(plan, slide)
+        render_hash = digest(settings)
+        if out.exists() and not args.overwrite:
+            reason = mismatch(pages.get(str(number)), out, plan_hash, render_hash)
+            if reason:
+                errors.append(f"Slide {number}: {reason}")
+            else:
+                summary["skipped"].append({"slide": number, "status": "SKIPPED", "path": str(out)})
+            continue
+        jobs.append((slide, out, settings, plan_hash, render_hash))
+    if errors:
+        raise SystemExit("\n".join(errors) + "\nNo requests sent. Review affected pages and use "
+                         "--start-slide N --end-slide N --overwrite or a new directory.")
 
-    def persist_summary() -> None:
-        (outdir / "generation_summary.json").write_text(
-            json.dumps(summary, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
-
-    with ThreadPoolExecutor(max_workers=max(1, int(args.max_workers))) as executor:
-        futures = [
+    summary_path = outdir / SUMMARY
+    summary["sources_file"] = SOURCES
+    sources = {"version": 1, "pages": pages}
+    save_json(outdir / SOURCES, sources)
+    save_json(summary_path, summary)
+    with ThreadPoolExecutor(max_workers=max(1, args.max_workers)) as executor:
+        futures = {
             executor.submit(
-                generate_one_slide,
-                slide=slide,
-                plan=plan,
-                outdir=outdir,
-                cli_provider=cli_provider,
-                cli_resolution=args.resolution,
-                cli_aspect_ratio=args.aspect_ratio,
-                cli_model=args.model,
-                cli_provider_command=args.provider_command,
-                cli_provider_options=cli_provider_options,
-                max_poll_seconds=args.max_poll_seconds,
-                max_retries=args.max_retries,
-                overwrite=bool(args.overwrite),
-            )
-            for slide in slides
-        ]
+                generate_one_slide, slide=slide, out=out, **settings,
+                max_poll_seconds=args.max_poll_seconds, max_retries=args.max_retries,
+            ): (slide["slide_number"], plan_hash, render_hash)
+            for slide, out, settings, plan_hash, render_hash in jobs
+        }
 
+        # Only this thread updates the ledger. Partial reruns keep all unselected pages.
         for future in as_completed(futures):
-            record = future.result()
-            with summary_lock:
-                status = record.get("status")
-                if status == "SUCCESS":
-                    summary["generated"].append(record)
-                elif status == "SKIPPED":
-                    summary["skipped"].append(record)
-                else:
-                    summary["failed"].append(record)
-                persist_summary()
+            number, plan_hash, render_hash = futures[future]
+            try:
+                record = future.result()
+            except (OSError, ValueError, requests.RequestException) as exc:
+                record = {"slide": number, "status": "FAILED", "reason": type(exc).__name__}
+            if record["status"] == "SUCCESS":
+                pages[str(number)] = {"plan_sha256": plan_hash, "render_sha256": render_hash,
+                                      "image_sha256": record["image_sha256"]}
+                save_json(outdir / SOURCES, sources)
+                summary["generated"].append(record)
+            else:
+                summary["failed"].append(record)
+            save_json(summary_path, summary)
 
-    summary_path = outdir / "generation_summary.json"
-    summary_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(summary_path)
     print(f"generated={len(summary['generated'])}, skipped={len(summary['skipped'])}, failed={len(summary['failed'])}")
+
+    if summary["failed"]:
+        raise SystemExit("\n".join(f"Slide {r['slide']}: {r['reason']}" for r in summary["failed"]))
 
 
 if __name__ == "__main__":

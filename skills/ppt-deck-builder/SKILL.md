@@ -1,8 +1,8 @@
 ---
 name: ppt-deck-builder
 description: Use when building or revising a PPT/演示文稿 in a portable, self-contained workflow folder, especially when the job spans storyline design, page briefs, page-level text compression, fixed-text image prompts, style-selectable slide image generation, sample-pack generation, page repair, and PPTX packaging without depending on repo files outside this skill folder.
-version: 0.5.0
 metadata:
+  version: "0.6.0"
   openclaw:
     requires:
       bins:
@@ -259,6 +259,12 @@ bash scripts/package_image_deck.sh output_dir deck.pptx plan.json
 
 Read when needed:
 - `references/qa-checklist.md`
+
+## Page checks
+
+- Keep `slide_sources.json` beside the generated images. It stores page, render and image digests. Reuse requires a match. Generation stops before calling a provider when selected pages conflict.
+- Use a separate folder for a sample run with different render settings. Rerun only the affected pages after reviewing the cost, with the intended provider and resolution.
+- Pass `--plan` and `--require-sources` to `scripts/build_pptx_from_images.py` for tracked deliveries. Without strict mode, legacy folders with no records receive a warning and numeric checks. Verify rendered copy visually and rerender when external reference files change in place.
 
 ## Failure Recovery
 

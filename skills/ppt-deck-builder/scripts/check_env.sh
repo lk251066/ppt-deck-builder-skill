@@ -3,7 +3,7 @@ set -euo pipefail
 
 python3 --version
 python3 - <<'PY'
-mods=[('requests','requests'),('pptx','python-pptx')]
+mods=[('requests','requests'),('pptx','python-pptx'),('PIL','Pillow')]
 missing=[]
 for mod,pkg in mods:
     try:

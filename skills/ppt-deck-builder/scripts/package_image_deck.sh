@@ -3,7 +3,7 @@ set -euo pipefail
 
 if [[ "${1:-}" == "--help" ]] || [[ "${1:-}" == "-h" ]]; then
   echo "Usage: package_image_deck.sh <images_dir> <output.pptx> [plan.json]"
-  echo "If plan.json is provided, the script validates that all expected slide images exist first."
+  echo "If plan.json is provided, the script checks page numbers and any saved source records."
   exit 0
 fi
 

@@ -34,7 +34,20 @@ python -m pip install -r skills/ppt-deck-builder/scripts/requirements.txt
 python skills/ppt-deck-builder/scripts/build_pptx_from_images.py --indir images --plan plan.json --out reviewed.pptx
 ~~~
 
-With `--plan`, the set of slide numbers must match exactly. Slides are ordered numerically. Check the actual content before sharing. The packager cannot detect a stale image with the right number. Choose a new output filename to preserve earlier versions.
+新版生成器会在图片目录保留 `slide_sources.json`，按页记录计划、生成参数和图片的 SHA-256 摘要。请和图片一起保存。修改页面文案、风格或图片后，生成器会在发出请求前列出冲突页。只重做核对过的页面，其他页的记录会保留。生成失败会返回非零状态，损坏的图片不会覆盖原图。
+
+下面用虚构计划和本地占位图演示全过程，不需要 API Key。先运行上面的计划脚本，使用新的输出目录。修改 `plan.json` 的第 2 页后，再运行单页返修命令。
+
+```sh
+scripts=skills/ppt-deck-builder/scripts
+python "$scripts/generate_from_plan.py" --plan plan.json --outdir mock --provider command --provider-command "python $scripts/provider_mock_png.py"
+python "$scripts/generate_from_plan.py" --plan plan.json --outdir mock --start-slide 2 --end-slide 2 --overwrite --provider command --provider-command "python $scripts/provider_mock_png.py"
+python "$scripts/build_pptx_from_images.py" --indir mock --plan plan.json --require-sources --out checked.pptx
+```
+
+有计划但没有来源记录的旧目录仍可按页码打包，并显示警告。旧图片不会自动获得新计划的来源记录。交付时建议使用 `--plan` 和 `--require-sources`，两者一起使用会拒绝没有记录的图片。切换模型或分辨率时，请用新目录或明确指定要重做的页。外部参考图沿用同一路径且内容改变时，需主动重做关联页。摘要无法判断图片中的文字是否正确。
+
+With `--plan`, packaging checks page numbers, each tracked page's plan and its image bytes. Keep `slide_sources.json` with the images. Generation also checks render settings before reusing files. For a tracked deck, pass `--require-sources` with `--plan` to reject missing records even if all metadata files were lost. Older folders without records get a warning and a numeric check. Review the rendered text and save revisions under new filenames.
 
 ## License
 

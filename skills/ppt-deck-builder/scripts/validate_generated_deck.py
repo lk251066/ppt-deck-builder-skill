@@ -8,7 +8,10 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
+
+from slide_sources import SUMMARY, load_plan, load_sources, mismatch, plan_digest
 
 
 SLIDE_RE = re.compile(r"slide-(\d+)\.png$")
@@ -27,27 +30,11 @@ def slide_images(indir: Path) -> dict[int, Path]:
     return images
 
 
-def validate(plan_path: Path, indir: Path) -> list[Path]:
-    try:
-        plan = json.loads(plan_path.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError) as error:
-        raise SystemExit(f"Invalid plan: {error}") from error
-    slides = plan.get("slides") if isinstance(plan, dict) else None
-    if not isinstance(slides, list) or not slides:
-        raise SystemExit(f"No slides found in plan: {plan_path}")
-
-    expected = set()
-    for index, slide in enumerate(slides, 1):
-        raw = slide.get("slide_number") if isinstance(slide, dict) else None
-        if not str(raw).isdecimal() or int(raw) < 1:
-            raise SystemExit(f"Invalid slide_number at entry {index}")
-        number = int(raw)
-        if number in expected:
-            raise SystemExit(f"Duplicate slide number in plan: {number}")
-        expected.add(number)
-
+def validate(plan_path: Path, indir: Path, *, require_sources: bool = False) -> list[Path]:
+    plan = load_plan(plan_path)
+    expected = {s["slide_number"]: s for s in plan["slides"]}
     images = slide_images(indir)
-    missing = expected - images.keys()
+    missing = expected.keys() - images.keys()
     extra = images.keys() - expected
     if missing or extra:
         details = []
@@ -57,7 +44,19 @@ def validate(plan_path: Path, indir: Path) -> list[Path]:
             details.append(f"Unexpected slide images: {sorted(images[n].name for n in extra)}")
         raise SystemExit(". ".join(details))
 
-    summary_path = indir / "generation_summary.json"
+    pages = load_sources(indir, required=require_sources)
+    if pages is None:
+        print("warning: no slide_sources.json. Only slide numbers were checked.", file=sys.stderr)
+    else:
+        errors = []
+        for number, slide in expected.items():
+            reason = mismatch(pages.get(str(number)), images[number], plan_digest(plan, slide))
+            if reason:
+                errors.append(f"Slide {number}: {reason}")
+        if errors:
+            raise SystemExit("\n".join(errors) + "\nReview and rerun the affected slides with --overwrite.")
+
+    summary_path = indir / SUMMARY
     if summary_path.exists():
         try:
             summary = json.loads(summary_path.read_text(encoding="utf-8"))
@@ -74,8 +73,9 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--plan", required=True, type=Path)
     ap.add_argument("--indir", required=True, type=Path)
+    ap.add_argument("--require-sources", action="store_true", help="Reject legacy images with no source records")
     args = ap.parse_args()
-    images = validate(args.plan, args.indir)
+    images = validate(args.plan, args.indir, require_sources=args.require_sources)
     print(args.indir.resolve())
     print(f"validated_slides={len(images)}")
 

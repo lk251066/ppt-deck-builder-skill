@@ -13,6 +13,8 @@ from pathlib import Path
 
 from pptx import Presentation
 
+from slide_sources import atomic_output
+
 
 def iter_slide_images(indir: Path) -> list[Path]:
     imgs = []
@@ -30,7 +32,10 @@ def main() -> None:
     ap.add_argument("--indir", required=True, help="Directory containing slide-XX.png files")
     ap.add_argument("--out", required=True, help="Output pptx path")
     ap.add_argument("--plan", type=Path, help="Require an exact match with planned slide numbers")
+    ap.add_argument("--require-sources", action="store_true", help="Reject legacy images with no source records")
     args = ap.parse_args()
+    if args.require_sources and not args.plan:
+        ap.error("--require-sources needs --plan")
 
     indir = Path(args.indir).resolve()
     out = Path(args.out).resolve()
@@ -38,7 +43,7 @@ def main() -> None:
 
     if args.plan:
         from validate_generated_deck import validate
-        images = validate(args.plan, indir)
+        images = validate(args.plan, indir, require_sources=args.require_sources)
     else:
         images = iter_slide_images(indir)
     if not images:
@@ -54,7 +59,8 @@ def main() -> None:
         slide = prs.slides.add_slide(blank_layout)
         slide.shapes.add_picture(str(img), 0, 0, width=prs.slide_width, height=prs.slide_height)
 
-    prs.save(str(out))
+    with atomic_output(out) as temp:
+        prs.save(str(temp))
     print(out)
     print(f"slides={len(images)}")
 

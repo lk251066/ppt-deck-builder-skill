@@ -19,5 +19,6 @@ jobs:
           scripts=skills/ppt-deck-builder/scripts
           python skills/industrial-ai-ppt-workflow/scripts/plan.py skills/industrial-ai-ppt-workflow/examples/scenes.json plan.json
           python "$scripts/generate_from_plan.py" --plan plan.json --outdir mock --provider command --provider-command "python $scripts/provider_mock_png.py"
+          python "$scripts/validate_generated_deck.py" --plan plan.json --indir mock --require-sources
           bash "$scripts/package_image_deck.sh" mock example.pptx plan.json
           unzip -tq example.pptx
