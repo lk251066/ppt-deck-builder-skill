@@ -1,5 +1,25 @@
 # PPT Deck Builder Skill
 
+## 工业 AI 方案 · Industrial AI proposals
+
+[工业 AI 方案 Skill](skills/industrial-ai-ppt-workflow/SKILL.md) 可以把车间记录整理成逐页中文提示词。每页写清谁来复核模型结果、出现误判后怎么处理、试点怎么验收。附带[质检和维修交接示例](skills/industrial-ai-ppt-workflow/examples/scenes.json)，均为虚构场景。
+
+**离线试用** 在仓库根目录运行以下命令。需要 Python 3.9+，无需 API Key。请使用新的输出文件名。
+
+~~~sh
+python skills/industrial-ai-ppt-workflow/scripts/plan.py skills/industrial-ai-ppt-workflow/examples/scenes.json plan.json
+~~~
+
+输出的 plan.json 可交给 ppt-deck-builder 生成图片。脚本能提示部分联系方式、路径和百分比风险，外发前仍须人工核对客户信息和事实依据。
+
+**English** · Turn factory notes into Chinese slide prompts with a human review step and a pilot evaluation on every page. Run the offline example above or install just this skill with the [Vercel Skills CLI](https://github.com/vercel-labs/skills).
+
+~~~sh
+npx skills add lk251066/ppt-deck-builder-skill --skill industrial-ai-ppt-workflow
+~~~
+
+The [MIT license](skills/industrial-ai-ppt-workflow/LICENSE) applies only to the industrial-ai-ppt-workflow directory. 原有代码及图片授权不变。
+
 ## 中文说明
 
 这是一个可复用的 `ppt-deck-builder` skill 仓库，用来完成“资料整理 -> 页面规划 -> 批量出图 -> 单页返修 -> 打包 PPTX”的整套流程。
